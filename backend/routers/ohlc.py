@@ -39,8 +39,12 @@ def _clamp_dates(fromdate: str, todate: str, max_days: int):
     return frm.strftime(fmt), to.strftime(fmt)
 
 @router.post("/ohlc/candles")
-async def get_candles(req: CandleRequest, current_user=Depends(get_current_user)):
-    """Fetch historical candle data for a watchlist instrument via Angel One Historical API."""
+def get_candles(req: CandleRequest, current_user=Depends(get_current_user)):
+    """Fetch historical candle data for a watchlist instrument via Angel One Historical API.
+
+    Defined as a sync endpoint so the blocking rate-limit/cooldown waits inside
+    `fetch_candles` run in a threadpool and never hold up the asyncio event loop.
+    """
     exchange = req.exchange.strip().upper()
     interval = req.interval.strip().upper()
     if exchange not in VALID_EXCHANGES:

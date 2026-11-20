@@ -6,11 +6,12 @@ import HoldingsTable from './HoldingsTable.jsx';
 import TradeBookTable from './TradeBookTable.jsx';
 import PnLTable from './PnLTable.jsx';
 import NseMarketData from './NseMarketData.jsx';
+import ScannerResults from './ScannerResults.jsx';
 
 export default function OrderTable() {
   const [activeTab, setActiveTab] = useState('Positions');
 
-  const tabs = ['Orders', 'Positions', 'Holdings', 'TradeBook', 'P&L Report', 'NSE Market'];
+  const tabs = ['Orders', 'Positions', 'Holdings', 'TradeBook', 'P&L Report', 'NSE Market', 'Strong Uptrends'];
 
   const renderTableContent = () => {
     switch (activeTab) {
@@ -26,6 +27,8 @@ export default function OrderTable() {
         return <PnLTable />;
       case 'NSE Market':
         return <NseMarketData />;
+      case 'Strong Uptrends':
+        return <ScannerResults />;
       default:
         return null;
     }

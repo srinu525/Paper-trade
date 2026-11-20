@@ -217,6 +217,48 @@ class OHLC(Base):
         UniqueConstraint("instrument_token", "exch_seg", name="uniq_instrument_exch_ohlc"),
     )
 
+class DailyCandle(Base):
+    __tablename__ = "daily_candles"
+    __table_args__ = (
+        UniqueConstraint("instrument_token", "trade_date", name="uniq_token_date_candle"),
+        Index('ix_candle_token_date', 'instrument_token', 'trade_date'),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    instrument_token = Column(String(50), nullable=False, index=True)
+    exch_seg = Column(String(10), nullable=False)
+    symbol = Column(String(100), nullable=False)
+    name = Column(String(200), nullable=False, default="")
+    trade_date = Column(String(10), nullable=False, index=True)  # YYYY-MM-DD (IST)
+    open_price = Column(Float, nullable=False)
+    high_price = Column(Float, nullable=False)
+    low_price = Column(Float, nullable=False)
+    close_price = Column(Float, nullable=False)
+    volume = Column(Float, nullable=False, default=0.0)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+
+class ScannerResult(Base):
+    __tablename__ = "scanner_results"
+    __table_args__ = (
+        UniqueConstraint("trade_date", name="uniq_scanner_trade_date"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    trade_date = Column(String(10), nullable=False, index=True)  # YYYY-MM-DD (IST)
+    data = Column(Text, nullable=False)  # JSON list of scan rows
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+class BhavcopyLog(Base):
+    __tablename__ = "bhavcopy_log"
+    __table_args__ = (
+        UniqueConstraint("trade_date", name="uniq_bhavcopy_trade_date"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    trade_date = Column(String(10), nullable=False, index=True)  # YYYY-MM-DD
+    row_count = Column(Integer, nullable=False, default=0)  # -1 = 0 rows confirmed / holiday
+    ingested_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
 class NseMarketSnapshot(Base):
     __tablename__ = "nse_market_snapshots"
     __table_args__ = (

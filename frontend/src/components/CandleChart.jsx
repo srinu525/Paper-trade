@@ -20,6 +20,10 @@ const DOWN = '#ef5350';
 
 const MAX_CANDLES = 4000;
 
+// Collapse rapid watchlist switches into a single request so a quick burst of
+// clicks doesn't trip Angel One's historical API rate limit.
+const SWITCH_DEBOUNCE_MS = 350;
+
 // Convert a lightweight-charts Time (epoch seconds for our data) to a local Date,
 // so time labels render in the browser's local wall-clock (IST for market data).
 function toLocalDate(time) {
@@ -205,6 +209,7 @@ export default function CandleChart() {
   const seriesRefs = useRef({});
   const dataRef = useRef([]);
   const fetchSeq = useRef(0);
+  const retryTimerRef = useRef(null);
   const itemRef = useRef(item);
   const intervalRef = useRef(intervalKey);
   const togglesRef = useRef(toggles);
@@ -445,6 +450,20 @@ export default function CandleChart() {
   }, []);
 
   // ---- Fetch candles + orders ----
+  const scheduleRetry = useCallback((delayMs) => {
+    clearTimeout(retryTimerRef.current);
+    retryTimerRef.current = setTimeout(() => {
+      retryTimerRef.current = null;
+      setRetryNonce(n => n + 1);
+    }, delayMs);
+  }, []);
+
+  // Auto-retry rate-limited loads with backoff
+  useEffect(() => {
+    if (!/rate[- ]limit|cooldown|429/i.test(error || '')) return;
+    scheduleRetry(20000);
+  }, [error, scheduleRetry]);
+
   useEffect(() => {
     if (!item || !token) { dataRef.current = []; renderAll(); return; }
 
@@ -452,39 +471,49 @@ export default function CandleChart() {
     const now = new Date();
     const from = new Date(now.getTime() - intv.maxDays * 24 * 60 * 60 * 1000);
     const seq = ++fetchSeq.current;
+    const ctrl = new AbortController();
 
     setLoading(true);
     setError(null);
 
-    fetchCandles(token, {
-      exchange: item.exch_seg,
-      symboltoken: String(item.token),
-      interval: intv.key,
-      fromdate: fmt(from),
-      todate: fmt(now),
-    })
-      .then((res) => {
-        if (seq !== fetchSeq.current) return;
-        const candles = (res?.candles || []).map(c => ({
-          time: Math.floor(new Date(c[0]).getTime() / 1000),
-          open: c[1], high: c[2], low: c[3], close: c[4], volume: c[5] ?? 0,
-        })).sort((a, b) => a.time - b.time);
-        dataRef.current = candles;
-        renderAll();
-        renderMarkers();
-        chartRef.current?.timeScale().fitContent();
-        setDataStamp(s => s + 1);
-      })
-      .catch((e) => {
-        if (seq !== fetchSeq.current) return;
-        setError(e.message || 'Failed to load chart data');
-        dataRef.current = [];
-        renderAll();
-      })
-      .finally(() => {
-        if (seq === fetchSeq.current) setLoading(false);
-      });
-  }, [item, intervalKey, retryNonce, token, renderAll]);
+    // Debounce + cancel: switching instruments quickly should only send the
+    // request for the instrument you land on, never one per click.
+    const t = setTimeout(() => {
+      fetchCandles(token, {
+        exchange: item.exch_seg,
+        symboltoken: String(item.token),
+        interval: intv.key,
+        fromdate: fmt(from),
+        todate: fmt(now),
+      }, ctrl.signal)
+        .then((res) => {
+          if (seq !== fetchSeq.current) return;
+          const candles = (res?.candles || []).map(c => ({
+            time: Math.floor(new Date(c[0]).getTime() / 1000),
+            open: c[1], high: c[2], low: c[3], close: c[4], volume: c[5] ?? 0,
+          })).sort((a, b) => a.time - b.time);
+          dataRef.current = candles;
+          renderAll();
+          renderMarkers();
+          chartRef.current?.timeScale().fitContent();
+          setDataStamp(s => s + 1);
+        })
+        .catch((e) => {
+          if (seq !== fetchSeq.current || e?.name === 'AbortError') return;
+          setError(e.message || 'Failed to load chart data');
+          dataRef.current = [];
+          renderAll();
+        })
+        .finally(() => {
+          if (seq === fetchSeq.current) setLoading(false);
+        });
+    }, SWITCH_DEBOUNCE_MS);
+
+    return () => { clearTimeout(t); clearTimeout(retryTimerRef.current); ctrl.abort(); };
+  }, [item, intervalKey, retryNonce, token, renderAll, renderMarkers]);
+
+  // Clear pending auto-retry timer on unmount
+  useEffect(() => () => clearTimeout(retryTimerRef.current), []);
 
   // Orders for markers
   useEffect(() => {

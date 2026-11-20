@@ -15,6 +15,7 @@ from datetime import datetime
 from logzero import logger
 from SmartApi.smartConnect import SmartConnect
 from SmartApi.smartWebSocketV2 import SmartWebSocketV2
+from starlette.websockets import WebSocketState
 import pyotp
 
 from db import SessionLocal
@@ -580,9 +581,19 @@ class SmartStreamManager:
         await self._push_cached(client_id, want)
 
     # ---------- Fan-out ----------
+    def _socket_alive(self, conn: ClientConn) -> bool:
+        """True when the Starlette WebSocket is still in a connected state."""
+        try:
+            return conn.websocket.client_state == WebSocketState.CONNECTED
+        except Exception:
+            return False
+
     async def _push_cached(self, client_id: str, keys: Set[TokenKey]):
         conn = self._clients.get(client_id)
         if not conn:
+            return
+        if not self._socket_alive(conn):
+            await self.unregister_client(client_id)
             return
         out = []
         with self._lock:
@@ -594,11 +605,14 @@ class SmartStreamManager:
                         "exchange_type": tk.exch_type,
                         "ltp": self._last_ltp[tk],
                     })
+        if not out:
+            return
         for msg in out:
             try:
                 await conn.websocket.send_json(msg)
             except Exception:
-                break
+                await self.unregister_client(client_id)
+                return
 
     async def _broadcast_tick(self, tk: TokenKey, price: float):
         msg = {
@@ -611,6 +625,9 @@ class SmartStreamManager:
         for cid, conn in list(self._clients.items()):
             subs = self._client_tokens.get(cid, set())
             if tk in subs:
+                if not self._socket_alive(conn):
+                    dead.append(cid)
+                    continue
                 try:
                     await conn.websocket.send_json(msg)
                 except Exception:
@@ -628,6 +645,9 @@ class SmartStreamManager:
         msg = {"type": "order", "order": order}
         dead: List[str] = []
         for cid, conn in list(self._clients.items()):
+            if not self._socket_alive(conn):
+                dead.append(cid)
+                continue
             try:
                 # Send only to clients for the same user, or to all if no user_id provided
                 if order.get("user_id") is None or conn.user_id is None or conn.user_id == order.get("user_id"):
@@ -644,6 +664,9 @@ class SmartStreamManager:
         dead: List[str] = []
         sent_count = 0
         for cid, conn in list(self._clients.items()):
+            if not self._socket_alive(conn):
+                dead.append(cid)
+                continue
             try:
                 if conn.user_id == user_id:
                     await conn.websocket.send_json(msg)
@@ -666,6 +689,9 @@ class SmartStreamManager:
         msg = {"type": "trade", "trade": trade}
         dead: List[str] = []
         for cid, conn in list(self._clients.items()):
+            if not self._socket_alive(conn):
+                dead.append(cid)
+                continue
             try:
                 # Send only to clients for the same user, or to all if no user_id provided
                 if trade.get("user_id") is None or conn.user_id is None or conn.user_id == trade.get("user_id"):
@@ -680,6 +706,9 @@ class SmartStreamManager:
         """Broadcast progress updates to all connected clients."""
         dead: List[str] = []
         for cid, conn in list(self._clients.items()):
+            if not self._socket_alive(conn):
+                dead.append(cid)
+                continue
             try:
                 await conn.websocket.send_json(progress_data)
             except Exception:

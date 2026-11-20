@@ -280,14 +280,15 @@ export async function resetAllData(token) {
   return res.json();
 }
 
-export async function fetchCandles(token, { exchange, symboltoken, interval, fromdate, todate }) {
+export async function fetchCandles(token, { exchange, symboltoken, interval, fromdate, todate }, signal) {
   const res = await authFetch(baseUrl('/ohlc/candles'), {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${token}`
     },
-    body: JSON.stringify({ exchange, symboltoken, interval, fromdate, todate })
+    body: JSON.stringify({ exchange, symboltoken, interval, fromdate, todate }),
+    signal
   });
   if (!res.ok) {
     const text = await res.text();
@@ -377,6 +378,36 @@ export async function postNseSnapshot(token) {
 export async function resolveNseInstrument(token, symbol) {
   const params = new URLSearchParams({ symbol });
   const res = await authFetch(baseUrl(`/nse/instrument?${params.toString()}`), {
+    headers: { Authorization: `Bearer ${token}` }
+  });
+  if (!res.ok) {
+    const text = await res.text();
+    try { const j = JSON.parse(text); throw new Error(j.detail || text); } catch { throw new Error(text); }
+  }
+  return res.json();
+}
+
+export async function getScannerResults(token, { limit = 200, passesOnly = false } = {}) {
+  const params = new URLSearchParams();
+  params.set('limit', String(limit));
+  if (passesOnly) params.set('passes_only', 'true');
+  const res = await authFetch(baseUrl(`/scanner/results?${params.toString()}`), {
+    headers: { Authorization: `Bearer ${token}` }
+  });
+  if (!res.ok) {
+    const text = await res.text();
+    try { const j = JSON.parse(text); throw new Error(j.detail || text); } catch { throw new Error(text); }
+  }
+  return res.json();
+}
+
+export async function runScanner(token, { maxSymbols = null, workers = null } = {}) {
+  const params = new URLSearchParams();
+  if (maxSymbols) params.set('max_symbols', String(maxSymbols));
+  if (workers) params.set('workers', String(workers));
+  const qs = params.toString();
+  const res = await authFetch(baseUrl('/scanner/run' + (qs ? `?${qs}` : '')), {
+    method: 'POST',
     headers: { Authorization: `Bearer ${token}` }
   });
   if (!res.ok) {

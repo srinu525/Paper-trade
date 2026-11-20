@@ -6,6 +6,7 @@ import asyncio
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from scripts.settle_positions import square_off_intraday_positions, settle_delivery_positions
 from services.nse_market import store_all_snapshots, prune_history
+from services.scanner import run_scanner_job
 
 scheduler = AsyncIOScheduler()
 
@@ -26,4 +27,5 @@ def start_scheduler():
     scheduler.add_job(square_off_intraday_positions, 'cron', hour=15, minute=15, misfire_grace_time=60)
     scheduler.add_job(settle_delivery_positions, 'cron', hour=15, minute=30, misfire_grace_time=60)
     scheduler.add_job(nse_daily_snapshot, 'cron', hour=15, minute=45, misfire_grace_time=3600, id='nse_daily_snapshot')
+    scheduler.add_job(run_scanner_job, 'cron', hour=16, minute=0, misfire_grace_time=3600, id='scanner_daily')
     scheduler.start()

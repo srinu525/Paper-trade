@@ -18,12 +18,14 @@ respond, so we keep a shared requests.Session and refresh its cookies every hour
 from __future__ import annotations
 
 import asyncio
+import io
 import json
 import logging
 import threading
 import time as _time
 from datetime import date, datetime
 
+import pandas as pd
 import requests
 
 from db import SessionLocal
@@ -43,6 +45,67 @@ USER_AGENT = (
 HISTORY_DAYS = 10
 CACHE_SECONDS = 60
 SESSION_REFRESH_SECONDS = 3600
+
+# ---------------------------------------------------------------------------
+# Daily bhavcopy (whole-equity-market CSV published after close on nsearchives).
+# One file per trading day, no per-symbol requests -> no API rate limits.
+# ---------------------------------------------------------------------------
+BHAV_BASE = "https://nsearchives.nseindia.com/products/content/sec_bhavdata_full_{}.csv"
+_bhav_http = None
+
+
+def _bhav_session() -> requests.Session:
+    global _bhav_http
+    if _bhav_http is None:
+        _bhav_http = requests.Session()
+        _bhav_http.headers.update({"User-Agent": USER_AGENT, "Accept-Language": "en-US,en;q=0.9"})
+    return _bhav_http
+
+
+def fetch_bhavcopy(trade_date: str):
+    """Fetch NSE daily bhavcopy for a date (YYYY-MM-DD).
+
+    Returns a list of EQ-series rows (symbol, ohlc, close, volume, turnover in
+    lakhs) or None when the file is not available (holiday / not yet published).
+    """
+    try:
+        d = datetime.strptime(trade_date, "%Y-%m-%d")
+    except ValueError:
+        return None
+    url = BHAV_BASE.format(d.strftime("%d%m%Y"))
+    try:
+        resp = _bhav_session().get(url, timeout=30)
+    except requests.exceptions.RequestException as e:
+        logger.warning("Bhavcopy fetch failed for %s: %s", trade_date, e)
+        return None
+    if resp.status_code != 200:
+        return None
+    try:
+        df = pd.read_csv(io.StringIO(resp.content.decode("latin-1")))
+    except Exception as e:
+        logger.warning("Bhavcopy parse failed for %s: %s", trade_date, e)
+        return None
+    df.columns = [str(c).strip().upper() for c in df.columns]
+    if "SYMBOL" not in df.columns or "CLOSE_PRICE" not in df.columns:
+        return None
+    rows = []
+    for _, r in df.iterrows():
+        if str(r.get("SERIES", "")).strip() != "EQ":
+            continue
+        try:
+            rows.append({
+                "symbol": str(r["SYMBOL"]).strip().upper(),
+                "trade_date": datetime.strptime(str(r["DATE1"]).strip(), "%d-%b-%Y").strftime("%Y-%m-%d"),
+                "open": float(r["OPEN_PRICE"]),
+                "high": float(r["HIGH_PRICE"]),
+                "low": float(r["LOW_PRICE"]),
+                "close": float(r["CLOSE_PRICE"]),
+                "volume": float(r.get("TTL_TRD_QNTY", r.get("TTL_TRADED_QTY", 0)) or 0),
+                "turnover_lacs": float(r.get("TURNOVER_LACS", 0) or 0),
+            })
+        except (TypeError, ValueError, KeyError):
+            continue
+    return rows
 
 # slug -> (api path, extractor, display label)
 def _extract_data(resp):

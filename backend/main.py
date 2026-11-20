@@ -7,9 +7,11 @@ from dotenv import load_dotenv
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.responses import JSONResponse
 
 from core.config import settings
 from db import Base, engine
+from services.angel_one_service import CandleRateLimitedError
 from routers.auth import router as auth_router
 from routers.instruments import router as instruments_router
 from routers.watchlist import router as watchlist_router
@@ -55,10 +57,25 @@ class SmartAPIErrorFilter:
     def flush(self):
         self.stream.flush()
 
+    def isatty(self):
+        return self.stream.isatty()
+
+    def fileno(self):
+        return self.stream.fileno()
+
+    def __getattr__(self, name):
+        return getattr(self.stream, name)
+
 # Install the filter
 sys.stdout = SmartAPIErrorFilter(sys.stdout)
 
 app = FastAPI(title="Trading Backend", version="2.0", redirect_slashes=False)
+
+
+@app.exception_handler(CandleRateLimitedError)
+async def _candle_rate_limit_handler(request: Request, exc: CandleRateLimitedError):
+    """Return a clean 429 instead of a 500 + traceback when Angel throttles the historical API."""
+    return JSONResponse(status_code=429, content={"detail": str(exc)})
 
 # Reduce noisy access logs (e.g., frequent /ltp polling). Configure uvicorn loggers to WARNING.
 import logging
@@ -70,8 +87,34 @@ try:
     logging.getLogger("SmartApi").setLevel(logging.ERROR)
     logging.getLogger("smartConnect").setLevel(logging.ERROR)
     logging.getLogger("smartWebSocketV2").setLevel(logging.ERROR)
+    # Suppress asyncio "socket.send() raised exception." spam from writes to dead
+    # browser WebSockets; smart_stream now prunes those clients at the source.
+    logging.getLogger("asyncio").setLevel(logging.CRITICAL)
 except Exception:
     pass
+
+def _setup_file_logging():
+    """Mirror the standard `logging` tree (angel_one_service, fastapi, ...) into
+    backend/logs/YYYY-MM-DD/app.log so diagnostics like the Angel rate-limit
+    warnings and the request-rate telemetry persist in the file, not just console.
+    Attached on startup so uvicorn's own logging config can't wipe the handler.
+    """
+    try:
+        from datetime import datetime
+        _log_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "logs", datetime.now().strftime("%Y-%m-%d"))
+        os.makedirs(_log_dir, exist_ok=True)
+        _path = os.path.join(_log_dir, "app.log")
+        root = logging.getLogger()
+        for h in root.handlers:
+            if isinstance(h, logging.FileHandler) and os.path.abspath(getattr(h, "baseFilename", "")) == os.path.abspath(_path):
+                return  # already attached
+        _fh = logging.FileHandler(_path, encoding="utf-8")
+        _fh.setFormatter(logging.Formatter("%(asctime)s - %(levelname)s - %(name)s - %(message)s"))
+        root.addHandler(_fh)
+        root.setLevel(logging.INFO)
+        logger.info("File logging attached: %s", _path)
+    except Exception as e:
+        print(f"[logging] failed to attach file handler: {e}")
 
 # Dev helper: log incoming proxy headers for auth routes so we can debug public-tunnel
 # forwarding (prints to the uvicorn console). Safe for local debugging; remove later.
@@ -115,6 +158,7 @@ def root_health():
 
 @app.on_event("startup")
 async def _boot_stream():
+    _setup_file_logging()
     loop = asyncio.get_running_loop()
     configure_and_start(loop)
     # Disabled polling - using event-driven order processing
@@ -135,6 +179,7 @@ async def _boot_stream():
 # Routers
 from routers import orders, trades, positions, holdings, portfolio, reset, ohlc, settlement
 from routers import tradingview
+from routers.scanner import router as scanner_router
 
 app.include_router(auth_router, prefix="/auth", tags=["auth"])
 app.include_router(instruments_router, prefix="", tags=["instruments"])
@@ -152,6 +197,7 @@ app.include_router(reset.router, prefix="/reset", tags=["reset"])
 app.include_router(ohlc.router, prefix="", tags=["ohlc"])
 app.include_router(tradingview.router, prefix="/webhook", tags=["webhook"])
 app.include_router(nse_router, prefix="", tags=["nse"])
+app.include_router(scanner_router, prefix="", tags=["scanner"])
 
 if __name__ == "__main__":
     import uvicorn

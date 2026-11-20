@@ -79,4 +79,13 @@ If you're getting 404 errors or "Unexpected token '<'" errors when using ngrok:
 
 4. **Clear browser cache** (Ctrl+Shift+R)
 
-See [NGROK_SETUP.md](NGROK_SETUP.md) for detailed troubleshooting.
+## Documentation
+
+Docs live in [`docs/`](docs/):
+
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — system design, endpoints, data model, sessions, live-data/target-monitor flow, capacity, performance.
+- [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) — Ubuntu/EC2 + Nginx + PM2 production setup, SSL, backups, migrations.
+- [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) — common issues and fixes (login, blank page/404, webhooks, targets, DB locks).
+- [docs/FEATURES.md](docs/FEATURES.md) — targets & trailing stop-loss, holdings monitoring, webhooks reference, UI, verification.
+
+For tunnels (ngrok/cloudflare) see [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) section "Blank page / 404 / `Unexpected token '<'`".
