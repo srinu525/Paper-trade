@@ -1492,12 +1492,12 @@ input:checked + .slider:before {
 .candle-chart {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  margin: 8px 0;
+  gap: 4px;
+  margin: 4px 0;
   background: rgba(10, 15, 30, 0.6);
   border: 1px solid #1f2b46;
   border-radius: 10px;
-  padding: 8px;
+  padding: 6px;
 }
 
 .chart-header {
@@ -1605,7 +1605,7 @@ input:checked + .slider:before {
 
 .chart-body {
   position: relative;
-  height: 560px;
+  height: 360px;
   background: #0a0f1e;
   border-radius: 8px;
   overflow: hidden;
@@ -1655,5 +1655,5 @@ input:checked + .slider:before {
 }
 
 @media (max-width: 768px) {
-  .chart-body { height: 420px; }
+  .chart-body { height: 300px; }
 }

@@ -342,10 +342,10 @@ export default function CandleChart() {
 
     // Compact fixed heights for sub-panes; candles take the rest
     const panes = chart.panes();
-    panes[1]?.setHeight(60);
-    panes[2]?.setHeight(70);
-    panes[3]?.setHeight(70);
-    panes[4]?.setHeight(90);
+    panes[1]?.setHeight(40);
+    panes[2]?.setHeight(45);
+    panes[3]?.setHeight(45);
+    panes[4]?.setHeight(55);
 
     const markers = createSeriesMarkers(candle, [], { fontSize: 10 });
 
