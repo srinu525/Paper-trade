@@ -280,22 +280,7 @@ export async function resetAllData(token) {
   return res.json();
 }
 
-export async function fetchCandles(token, { exchange, symboltoken, interval, fromdate, todate }, signal) {
-  const res = await authFetch(baseUrl('/ohlc/candles'), {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${token}`
-    },
-    body: JSON.stringify({ exchange, symboltoken, interval, fromdate, todate }),
-    signal
-  });
-  if (!res.ok) {
-    const text = await res.text();
-    try { const j = JSON.parse(text); throw new Error(j.detail || text); } catch { throw new Error(text); }
-  }
-  return res.json();
-}
+
 
 export async function refreshAngelSession(token) {
   const res = await authFetch(baseUrl('/refresh-session'), {

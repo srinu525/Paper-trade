@@ -10,7 +10,6 @@ import { WatchlistProvider, useWatchlist } from "./contexts/WatchlistContext.jsx
 import { FundsProvider } from "./contexts/FundsContext.jsx";
 import { BACKEND_BASE, setGlobalLogoutHandler } from "./lib/AuthClient.js";
 import OrderForm from "./components/OrderForm.jsx";
-import CandleChart from "./components/CandleChart.jsx";
 
 
 
@@ -153,7 +152,6 @@ function AuthedLayout({ logout, email, token }) {
         </aside>
         <main className="panel">
           <Watchlist />
-          <CandleChart />
           <OrderTable token={token} backend={BACKEND_BASE} />
         </main>
       </div>
