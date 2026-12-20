@@ -44,6 +44,7 @@ mkdir -p data logs
 pm2 start "uvicorn main:app --host 0.0.0.0 --port 5000" --name trading-backend
 pm2 save && pm2 startup   # then run the printed command
 ```
+python -m uvicorn main:app --host 0.0.0.0 --port 5000
 
 Sanity check: `curl http://localhost:5000/health` → JSON with `"ok": true`.
 

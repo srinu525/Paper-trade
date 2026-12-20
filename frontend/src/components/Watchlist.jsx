@@ -61,6 +61,12 @@ export default function Watchlist({ disabled }) {
         {items.map(it => {
           const ltpKey = `${it.exch_seg}:${String(it.token)}`;
           const ltpData = ltpMap[ltpKey];
+          const livePrice = Number(ltpData?.ltp);
+          const previousClose = Number(ltpData?.previousClose);
+          const hasDayChange = Number.isFinite(livePrice) && Number.isFinite(previousClose) && previousClose > 0;
+          const dayChange = hasDayChange ? livePrice - previousClose : null;
+          const dayChangePercent = hasDayChange ? (dayChange / previousClose) * 100 : null;
+          const dayChangeTone = !hasDayChange || dayChange === 0 ? 'neutral' : dayChange > 0 ? 'positive' : 'negative';
           const active = selectedKey === ltpKey;
           return (
             <li
@@ -70,7 +76,14 @@ export default function Watchlist({ disabled }) {
               title={active ? "Selected for trading" : "Click to select for trading"}
             >
               <div className="item-top">
-                <span className="item-symbol">{it.symbol}</span>
+                <span className="item-symbol">
+                  {(() => {
+                    const sym = String(it.symbol || '');
+                    const m = sym.match(/^(.*?)(\d+(?:\.\d+)?)(CE|PE)$/);
+                    if (!m) return sym;
+                    return <>{m[1]}{m[2]} <span style={{ color: m[3] === 'CE' ? '#22c55e' : '#ef4444', fontWeight: 700 }}>{m[3]}</span></>;
+                  })()}
+                </span>
                 <button
                   className="btn-remove icon-btn"
                   onClick={(e) => { e.stopPropagation(); removeOne(it); }}
@@ -82,7 +95,12 @@ export default function Watchlist({ disabled }) {
               </div>
               <span className="item-token">{it.exch_seg} · Token {it.token}</span>
               <span className="item-ltp">
-                {ltpData ? ltpData.ltp.toFixed(2) : "—"}
+                {Number.isFinite(livePrice) ? livePrice.toFixed(2) : "—"}
+              </span>
+              <span className={`item-day-change ${dayChangeTone}`} title="Change from previous close">
+                {hasDayChange
+                  ? `${dayChange > 0 ? '+' : dayChange < 0 ? '−' : ''}₹${Math.abs(dayChange).toFixed(2)} (${dayChangePercent > 0 ? '+' : dayChangePercent < 0 ? '−' : ''}${Math.abs(dayChangePercent).toFixed(2)}%)`
+                  : '—'}
               </span>
             </li>
           );

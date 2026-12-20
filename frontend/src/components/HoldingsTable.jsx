@@ -1,9 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import './TableStyles.css';
-import { getHoldings, placeOrder } from '../lib/AuthClient.js';
+import { authFetch, BACKEND_BASE, getHoldings, placeOrder } from '../lib/AuthClient.js';
 import { useWatchlist } from '../contexts/WatchlistContext.jsx';
-
-const API_BASE = import.meta.env.VITE_BACKEND_URL || 'http://localhost:5000';
 
 export default function HoldingsTable() {
   const { ltpMap, setHoldingsTokens } = useWatchlist();
@@ -116,7 +114,7 @@ export default function HoldingsTable() {
     try {
       const token = localStorage.getItem('auth_token_v1');
       const value = editValue === '' ? null : parseFloat(editValue);
-      const response = await fetch(`${API_BASE}/holdings/${holding.id}/trailing`, {
+      const response = await authFetch(`${BACKEND_BASE}/holdings/${holding.id}/trailing`, {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',

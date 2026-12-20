@@ -23,10 +23,25 @@ from models import LTP
 
 # Map exch_seg -> exchangeType for SmartAPI
 EXCHANGE_TYPES = {"NSE": 1, "NFO": 2, "BSE": 3, "BFO": 4}
-MODE_LTP = 1  # SmartAPI feed mode for LTP
+MODE_LTP = 2  # SmartAPI quote mode includes LTP and previous close
 
 # Heuristics that often indicate auth/session issues
 _AUTH_HINTS = ("unauth", "forbidden", "jwt", "expired", "401", "session")
+
+
+class _CompatSmartWebSocketV2(SmartWebSocketV2):
+    """Adapt SmartAPI 1.5.x to websocket-client >=1.7 close callback signature.
+
+    websocket-client calls ``on_close(ws, close_status_code, close_msg)`` while
+    SmartAPI declares ``_on_close(self, wsapp)``, raising a TypeError that aborts
+    the callback. Accept and forward the extra args here.
+    """
+
+    def _on_close(self, wsapp, close_status_code=None, close_msg=None):
+        try:
+            self.on_close(wsapp, close_status_code, close_msg)
+        except TypeError:
+            self.on_close(wsapp)
 
 
 @dataclass(frozen=True)
@@ -85,6 +100,7 @@ class SmartStreamManager:
 
         # Last known LTP cache for quick warm-up on new client tokens
         self._last_ltp: Dict[TokenKey, float] = {}
+        self._last_close: Dict[TokenKey, float] = {}
 
         # LTP write batching to reduce database load
         self._ltp_write_queue: Dict[TokenKey, float] = {}
@@ -188,7 +204,7 @@ class SmartStreamManager:
         self._feed_token = smart_api.getfeedToken()
         logger.info("[SmartStream] login ok. connecting websocket…")
 
-        sws = SmartWebSocketV2(self._auth_token, self.api_key, self.client_code, self._feed_token)
+        sws = _CompatSmartWebSocketV2(self._auth_token, self.api_key, self.client_code, self._feed_token)
         self._sws = sws
 
         # ----- Callbacks -----
@@ -223,9 +239,21 @@ class SmartStreamManager:
                 except Exception:
                     price = float(raw)
 
+                close_price = None
+                raw_close = data.get("closed_price")
+                if raw_close is not None:
+                    try:
+                        close_value = float(raw_close) / 100.0
+                        if close_value > 0:
+                            close_price = close_value
+                    except (TypeError, ValueError):
+                        pass
+
                 tk = TokenKey(int(exch_type), token)
                 with self._lock:
                     self._last_ltp[tk] = price
+                    if close_price is not None:
+                        self._last_close[tk] = close_price
                     # Queue for batch write instead of immediate write
                     self._ltp_write_queue[tk] = price
                     loop = self._loop
@@ -238,7 +266,7 @@ class SmartStreamManager:
 
                 if loop and not loop.is_closed():
                     try:
-                        asyncio.run_coroutine_threadsafe(self._broadcast_tick(tk, price), loop)
+                        asyncio.run_coroutine_threadsafe(self._broadcast_tick(tk, price, close_price), loop)
                         # Trigger event-driven order processing
                         from services.order_updater import order_processor
                         asyncio.run_coroutine_threadsafe(
@@ -604,6 +632,7 @@ class SmartStreamManager:
                         "token": tk.token,
                         "exchange_type": tk.exch_type,
                         "ltp": self._last_ltp[tk],
+                        "previous_close": self._last_close.get(tk),
                     })
         if not out:
             return
@@ -614,12 +643,13 @@ class SmartStreamManager:
                 await self.unregister_client(client_id)
                 return
 
-    async def _broadcast_tick(self, tk: TokenKey, price: float):
+    async def _broadcast_tick(self, tk: TokenKey, price: float, close_price: Optional[float] = None):
         msg = {
             "type": "ltp",
             "token": tk.token,
             "exchange_type": tk.exch_type,
             "ltp": price,
+            "previous_close": close_price if close_price is not None else self._last_close.get(tk),
         }
         dead: List[str] = []
         for cid, conn in list(self._clients.items()):

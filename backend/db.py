@@ -26,6 +26,7 @@ engine = create_engine(
 def set_sqlite_pragma(dbapi_conn, connection_record):
     cursor = dbapi_conn.cursor()
     cursor.execute("PRAGMA journal_mode=WAL")  # Write-Ahead Logging for better concurrency
+    cursor.execute("PRAGMA busy_timeout=30000")  # Wait up to 30s for a writer instead of failing
     cursor.execute("PRAGMA synchronous=NORMAL")  # Faster writes
     cursor.execute("PRAGMA cache_size=-64000")  # 64MB cache
     cursor.execute("PRAGMA temp_store=MEMORY")  # Store temp tables in memory

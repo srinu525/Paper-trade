@@ -107,6 +107,56 @@ def fetch_bhavcopy(trade_date: str):
             continue
     return rows
 
+def _parse_number(value) -> float:
+    """Convert an NSE display value to an absolute number.
+
+    Live-analysis endpoints return values like "145.30 Cr", "6,453.11 Cr",
+    "26.62 L" or plain numbers. The UI formatters expect absolute rupees /
+    counts, so drop separators and expand the unit suffix.
+    """
+    if value is None or isinstance(value, bool):
+        return 0.0
+    if isinstance(value, (int, float)):
+        return float(value)
+    s = str(value).strip().replace(",", "").replace("\u00a0", "")
+    if not s or s == "-":
+        return 0.0
+    multiplier = 1.0
+    upper = s.upper()
+    for suffix, mult in (("CR", 1e7), ("L", 1e5), ("K", 1e3)):
+        if upper.endswith(suffix):
+            multiplier = mult
+            s = s[:-len(suffix)].strip()
+            break
+    try:
+        return float(s) * multiplier
+    except ValueError:
+        return 0.0
+
+
+def _normalize_rows(rows):
+    """Normalize money/volume fields to numbers so all tables format alike."""
+    if not isinstance(rows, list):
+        return rows
+    pairs = (
+        ("turnover", "turnovercsv"),
+        ("totalTradedVol", "totalTradedVolcsv"),
+        ("totalTradedValue", "totalTradedValuecsv"),
+        ("totalTradedVolume", "totalTradedVolumecsv"),
+        ("volume", None),
+        ("trade_quantity", None),
+    )
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        for key, raw_key in pairs:
+            if key not in row:
+                continue
+            raw = row.get(raw_key) if raw_key else None
+            row[key] = _parse_number(raw) if raw not in (None, "", "-") else _parse_number(row[key])
+    return rows
+
+
 # slug -> (api path, extractor, display label)
 def _extract_data(resp):
     return resp.get("data", []) if isinstance(resp, dict) else []
@@ -219,6 +269,8 @@ def fetch_one(data_type: str, force: bool = False, index: str | None = None) -> 
         rows = payload.get(idx, {}).get("data", []) if isinstance(payload, dict) else []
     else:
         rows = extractor(payload)
+
+    rows = _normalize_rows(rows)
 
     with _lock:
         _cache[cache_key] = (now, rows)

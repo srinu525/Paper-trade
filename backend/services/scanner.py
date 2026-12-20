@@ -153,7 +153,7 @@ def _upsert_day(trade_date: str, rows: list, symbol_map: dict) -> int:
             "exch_seg": "NSE",
             "symbol": inst["symbol"],
             "name": inst["name"],
-            "trade_date": trade_date,
+            "trade_date": r.get("trade_date") or trade_date,
             "open_price": r["open"],
             "high_price": r["high"],
             "low_price": r["low"],
@@ -201,6 +201,25 @@ def ingest_bhavcopies(start_date: date, end_date: date, symbol_map: dict, min_tr
 
         rows = fetch_bhavcopy(iso)
         if rows:
+            # NSE's archive serves the previous trading day's file for holidays
+            # and occasionally for dates whose own file is missing. Trust the
+            # file's DATE1 rather than the URL date, otherwise holidays get
+            # duplicate candles stored under them (and corrupt gap analysis).
+            actual_dates = {
+                str(r.get("trade_date") or "").strip()
+                for r in rows
+                if r.get("trade_date")
+            }
+            if actual_dates != {iso}:
+                logger.warning(
+                    "Skipping bhavcopy for %s: file actually contains %s",
+                    iso,
+                    ", ".join(sorted(actual_dates)) or "unknown date",
+                )
+                if (end_date - d).days >= 2:
+                    _log_day(iso, -1)
+                d -= timedelta(days=1)
+                continue
             added = _upsert_day(iso, rows, symbol_map)
             row_count = len(rows)
             _log_day(iso, row_count)

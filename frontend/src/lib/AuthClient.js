@@ -295,7 +295,7 @@ export async function refreshAngelSession(token) {
 }
 
 export async function getTradingMode(token) {
-  const res = await fetch(baseUrl('/trading-mode'), {
+  const res = await authFetch(baseUrl('/trading-mode'), {
     headers: { Authorization: `Bearer ${token}` }
   });
   if (!res.ok) {
@@ -306,7 +306,7 @@ export async function getTradingMode(token) {
 }
 
 export async function putTradingMode(token, mode) {
-  const res = await fetch(baseUrl('/trading-mode'), {
+  const res = await authFetch(baseUrl('/trading-mode'), {
     method: 'PUT',
     headers: {
       'Content-Type': 'application/json',
@@ -368,6 +368,24 @@ export async function resolveNseInstrument(token, symbol) {
   if (!res.ok) {
     const text = await res.text();
     try { const j = JSON.parse(text); throw new Error(j.detail || text); } catch { throw new Error(text); }
+  }
+  return res.json();
+}
+
+export async function getDailyHistory(token, payload) {
+  const res = await authFetch(baseUrl('/ohlc/daily-history'), {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`
+    },
+    body: JSON.stringify(payload)
+  });
+  if (!res.ok) {
+    const text = await res.text();
+    let message = text;
+    try { message = JSON.parse(text).detail || text; } catch { /* keep raw text */ }
+    throw new Error(message);
   }
   return res.json();
 }

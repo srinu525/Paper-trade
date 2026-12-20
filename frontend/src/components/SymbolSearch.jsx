@@ -1,5 +1,5 @@
 // src/components/SymbolSearch.jsx
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { useToast } from './Toast.jsx'
 import { buildWebSocketUrl } from '../lib/AuthClient.js'
 // Note: WebSocketContext doesn't exist, using direct WebSocket connection
@@ -34,6 +34,7 @@ export default function SymbolSearch ({ backend, onAddOne, disabled }) {
   const [availableExpiries, setAvailableExpiries] = useState([])
   const [availableStrikes, setAvailableStrikes] = useState([])
   const [filteredRows, setFilteredRows] = useState([])
+  const searchRequestId = useRef(0)
 
   useEffect(() => {
     async function checkSymbols() {
@@ -164,8 +165,10 @@ export default function SymbolSearch ({ backend, onAddOne, disabled }) {
   const dq = useDebounce(q, 300)
   const qmin = (dq || '').trim().length
 
-  async function fetchRows (query, k, e) {
+  async function fetchRows (query, k, e, signal) {
+    const requestId = ++searchRequestId.current
     if ((query || '').trim().length < 2) {
+      setLoading(false)
       setRows([])
       setStep('search')
       setSelectedName('')
@@ -183,9 +186,11 @@ export default function SymbolSearch ({ backend, onAddOne, disabled }) {
       const base = backend || '';
       const path = `${base.replace(/\/+$/, '')}/symbols`.replace(/^\/+/, '/');
       const params = new URLSearchParams({ q: query, kind: k, exch: e, limit: '10000' });
-      const res = await fetch(`${path}?${params.toString()}`)
+      const res = await fetch(`${path}?${params.toString()}`, { signal })
+      if (!res.ok) throw new Error(`Symbol search failed (${res.status})`)
       const data = await res.json()
       const items = Array.isArray(data.items) ? data.items : []
+      if (requestId !== searchRequestId.current) return
       setRows(items)
 
       // Reset step and selection state when new search results arrive
@@ -204,6 +209,7 @@ export default function SymbolSearch ({ backend, onAddOne, disabled }) {
         setFilteredRows([])
       }
     } catch (e) {
+      if (e.name === 'AbortError' || requestId !== searchRequestId.current) return
       console.error(e)
       setRows([])
       setFilteredRows([])
@@ -214,11 +220,18 @@ export default function SymbolSearch ({ backend, onAddOne, disabled }) {
       setAvailableExpiries([])
       setAvailableStrikes([])
     } finally {
-      setLoading(false)
+      if (requestId === searchRequestId.current) setLoading(false)
     }
   }
 
-  useEffect(() => { fetchRows(dq, kind, exch) }, [dq, kind, exch])
+  useEffect(() => {
+    const controller = new AbortController()
+    fetchRows(dq, kind, exch, controller.signal)
+    return () => {
+      controller.abort()
+      searchRequestId.current += 1
+    }
+  }, [dq, kind, exch])
 
   async function downloadSymbols() {
     if (isDownloading) return // Prevent multiple downloads
@@ -238,15 +251,6 @@ export default function SymbolSearch ({ backend, onAddOne, disabled }) {
 
   function handlePick (item) {
     if (onAddOne) onAddOne(item)
-    setQ('')
-    setRows([])
-    setStep('search')
-    setSelectedName('')
-    setSelectedExpiry('')
-    setSelectedStrike('')
-    setAvailableExpiries([])
-    setAvailableStrikes([])
-    setFilteredRows([])
   }
 
   function handleNameSelect (name) {
@@ -271,11 +275,11 @@ export default function SymbolSearch ({ backend, onAddOne, disabled }) {
   function handleExpirySelect (expiry) {
     setSelectedExpiry(expiry)
     if (kind === 'futures') {
-      // For futures, directly select the instrument
-      const instrument = rows.find(item => item.name === selectedName && item.expiry === expiry && (item.instrumenttype === 'FUTIDX' || item.instrumenttype === 'FUTSTK'))
-      if (instrument) {
-        handlePick(instrument)
-      }
+      setStep('strike')
+      const expiryRows = rows.filter(item => item.name === selectedName && item.expiry === expiry && (item.instrumenttype === 'FUTIDX' || item.instrumenttype === 'FUTSTK'))
+      const instruments = [...expiryRows].sort((a, b) => String(a.symbol).localeCompare(String(b.symbol)))
+      setAvailableStrikes([])
+      setFilteredRows(instruments.map(instrument => ({ instrument })))
     } else if (kind === 'options') {
       setStep('strike')
       const expiryRows = rows.filter(item => item.name === selectedName && item.expiry === expiry)
@@ -294,6 +298,11 @@ export default function SymbolSearch ({ backend, onAddOne, disabled }) {
     if (instrument) {
       handlePick(instrument)
     }
+  }
+
+  function formatStrike(strike) {
+    const n = parseFloat(strike);
+    return Number.isFinite(n) ? (n / 100).toFixed(2).replace(/\.00$/, '') : strike;
   }
 
   function goBack () {
@@ -490,33 +499,49 @@ export default function SymbolSearch ({ backend, onAddOne, disabled }) {
                   </ul>
                 </div>
               )}
-              {kind === 'options' && step === 'strike' && (
+              {(kind === 'futures' || kind === 'options') && step === 'strike' && (
                 <div>
                   <div className="step-header">
-                    <h4>Select Strike for {selectedName} - {selectedExpiry}</h4>
+                    <h4>{kind === 'futures' ? `Select Future for ${selectedName} - ${selectedExpiry}` : `Select Strike for ${selectedName} - ${selectedExpiry}`}</h4>
                     <button className="btn btn-small" onClick={goBack}>Back</button>
                   </div>
-                  <ul>
+                  <ul style={{ display: 'grid', gap: '6px' }}>
                     {filteredRows.map(item => (
-                      <li key={item.strike} className="strike-row">
-                        <code>{(parseFloat(item.strike) / 100).toFixed(2)}</code>
-                        {item.ce && (
-                          <button
-                            className="btn btn-small btn-accent"
-                            onClick={() => handleStrikeSelect(item.strike, 'CE')}
-                          >
-                            CE
-                          </button>
-                        )}
-                        {item.pe && (
-                          <button
-                            className="btn btn-small btn-danger"
-                            onClick={() => handleStrikeSelect(item.strike, 'PE')}
-                          >
-                            PE
-                          </button>
-                        )}
-                      </li>
+                      kind === 'futures' ? (
+                        <li
+                          key={`${item.instrument.token}-${item.instrument.exch_seg}`}
+                          className="clickable"
+                          onClick={() => handlePick(item.instrument)}
+                        >
+                          <code>{item.instrument.symbol}</code>
+                        </li>
+                      ) : (
+                        <li key={item.strike} className="strike-row" style={{ display: 'grid', gridTemplateColumns: '56px 1fr 56px', alignItems: 'center', gap: '8px' }}>
+                          <div>
+                            {item.ce && (
+                              <button
+                                className="btn btn-small"
+                                onClick={() => handleStrikeSelect(item.strike, 'CE')}
+                                style={{ background: 'rgba(34,197,94,0.18)', color: '#4ade80', border: '1px solid rgba(34,197,94,0.35)', width: '100%' }}
+                              >
+                                CE
+                              </button>
+                            )}
+                          </div>
+                          <code style={{ textAlign: 'center', fontSize: '15px', fontWeight: 700 }}>{formatStrike(item.strike)}</code>
+                          <div>
+                            {item.pe && (
+                              <button
+                                className="btn btn-small"
+                                onClick={() => handleStrikeSelect(item.strike, 'PE')}
+                                style={{ background: 'rgba(239,68,68,0.18)', color: '#f87171', border: '1px solid rgba(239,68,68,0.35)', width: '100%' }}
+                              >
+                                PE
+                              </button>
+                            )}
+                          </div>
+                        </li>
+                      )
                     ))}
                   </ul>
                 </div>

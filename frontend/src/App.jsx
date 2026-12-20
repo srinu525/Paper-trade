@@ -10,6 +10,7 @@ import { WatchlistProvider, useWatchlist } from "./contexts/WatchlistContext.jsx
 import { FundsProvider } from "./contexts/FundsContext.jsx";
 import { BACKEND_BASE, setGlobalLogoutHandler } from "./lib/AuthClient.js";
 import OrderForm from "./components/OrderForm.jsx";
+import HistoricalData from "./components/HistoricalData.jsx";
 
 
 
@@ -146,12 +147,18 @@ function AuthedLayout({ logout, email, token }) {
       <div className="layout">
         <aside className="panel sidebar">
           <div className="sidebar-content">
+            <div className="section-heading">
+              <span className="eyebrow">WORKSPACE</span>
+              <h2>Trade setup</h2>
+              <p>Find a symbol and place an order.</p>
+            </div>
             <SymbolSearch backend={BACKEND_BASE} token={token} onAddOne={addOne} />
             <OrderForm />
           </div>
         </aside>
         <main className="panel">
           <Watchlist />
+          <HistoricalData />
           <OrderTable token={token} backend={BACKEND_BASE} />
         </main>
       </div>

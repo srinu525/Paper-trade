@@ -104,9 +104,19 @@ const VARIATION_INDEXES = [
   { value: 'allSec', label: 'All' },
 ];
 
+function toNumber(v) {
+  if (typeof v === 'number') return v;
+  if (v === null || v === undefined || v === '') return NaN;
+  const s = String(v).trim().replace(/,/g, '');
+  const m = s.match(/^([+-]?(?:\d+(?:\.\d*)?|\.\d+))\s*(cr|l|k)?$/i);
+  if (!m) return NaN;
+  const mult = m[2] ? ({ cr: 1e7, l: 1e5, k: 1e3 })[m[2].toLowerCase()] : 1;
+  return parseFloat(m[1]) * mult;
+}
+
 function fmtValue(v, col) {
   if (v === null || v === undefined || v === '') return '-';
-  const n = parseFloat(v);
+  const n = toNumber(v);
   if (Number.isNaN(n)) return String(v);
   if (col.band) return `${n}`;
   let out;
@@ -130,7 +140,7 @@ function cellStyle(col, v) {
   if (col.num || col.sign) style.textAlign = 'right';
   if (col.align) style.textAlign = col.align;
   if (col.sign) {
-    const n = parseFloat(v);
+    const n = toNumber(v);
     if (!Number.isNaN(n) && n > 0) style.color = '#27ae60';
     if (!Number.isNaN(n) && n < 0) style.color = '#e74c3c';
   }

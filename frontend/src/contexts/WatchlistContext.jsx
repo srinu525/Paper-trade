@@ -2,7 +2,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { getWatchlist, putWatchlist, BACKEND_BASE, buildWebSocketUrl } from "../lib/AuthClient.js";
 
-export const MAX_WATCHLIST = 10;
+export const MAX_WATCHLIST = 14;
 
 const WatchlistCtx = createContext(null);
 
@@ -113,6 +113,10 @@ export function WatchlistProvider({ token, children }) {
       }
     };
 
+    // Keep the two headline indices on the shared live feed for the top bar.
+    addUnique('99926000', 'NSE'); // NIFTY 50 index
+    addUnique('99919000', 'BSE'); // SENSEX index
+
     itemsRef.current.forEach(it => addUnique(it.token, it.exch_seg || "NSE"));
     positionsTokens.forEach(token => addUnique(token.token, token.exch_seg));
     holdingsTokens.forEach(token => addUnique(token.token, token.exch_seg));
@@ -135,18 +139,21 @@ export function WatchlistProvider({ token, children }) {
 
   // connect when token is available; reconnect if token changes
   useEffect(() => {
+    let active = true;
+
     if (!token) {
       // close connection if no token
       try { wsRef.current?.close(); } catch {}
       wsRef.current = null;
       hasConnectedRef.current = false;
-      return;
+      return () => { active = false; };
     }
 
     if (hasConnectedRef.current) return; // already connected for this token
     hasConnectedRef.current = true;
 
     function connectWS() {
+      if (!active) return;
       // close any stale ws
       try { wsRef.current?.close(); } catch {}
       const url = buildWebSocketUrl('ws/ltp') + `?token=${encodeURIComponent(token)}`;
@@ -154,11 +161,13 @@ export function WatchlistProvider({ token, children }) {
       wsRef.current = ws;
 
       ws.onopen = () => {
+        if (!active) { ws.close(); return; }
         console.log('WebSocket connected, sending subscriptions...');
         // Backend auto-subscribes, but also send frontend tokens for watchlist updates
-        setTimeout(() => sendSet(), 100);
+        setTimeout(() => { if (active) sendSet(); }, 100);
       };
       ws.onmessage = (ev) => {
+        if (!active) return;
         try {
           const msg = JSON.parse(ev.data);
           // Broadcast order events to UI consumers
@@ -180,25 +189,47 @@ export function WatchlistProvider({ token, children }) {
           if (msg?.type === "ltp" && msg?.token && msg?.exchange_type) {
             const exch_seg = {1:"NSE",2:"NFO",3:"BSE",4:"BFO"}[msg.exchange_type] || "NSE";
             const key = `${exch_seg}:${String(msg.token)}`;
-            setLtpMap(m => ({ ...m, [key]: { ltp: msg.ltp } }));
+            setLtpMap(m => ({
+              ...m,
+              [key]: {
+                ...m[key],
+                ltp: Number(msg.ltp),
+                previousClose: Number(msg.previous_close) > 0
+                  ? Number(msg.previous_close)
+                  : m[key]?.previousClose,
+              },
+            }));
           }
         } catch {}
       };
       ws.onclose = (ev) => {
+        if (!active) return;
         console.log('WebSocket closed, reconnecting...', ev.code, ev.reason);
         hasConnectedRef.current = false; // allow reconnection
         setLtpMap({}); // Clear LTP data on disconnect
         clearTimeout(reconnectTimer.current);
-        reconnectTimer.current = setTimeout(connectWS, 1500);
+        reconnectTimer.current = setTimeout(() => {
+          if (active) {
+            hasConnectedRef.current = true;
+            connectWS();
+          }
+        }, 1500);
       };
       ws.onerror = (err) => {
+        if (!active) return;
         console.error('WebSocket error:', err);
         try { ws.close(); } catch {}
       };
     }
 
     connectWS();
-    return () => { clearTimeout(reconnectTimer.current); try { wsRef.current?.close(); } catch {} };
+    return () => {
+      active = false;
+      hasConnectedRef.current = false;
+      clearTimeout(reconnectTimer.current);
+      try { wsRef.current?.close(); } catch {}
+      wsRef.current = null;
+    };
   }, [token]); // depend on token to reconnect when it changes
 
   // Send updates when watchlist changes (backend handles initial subscription)

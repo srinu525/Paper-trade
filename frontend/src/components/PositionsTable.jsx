@@ -1,9 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import './TableStyles.css';
-import { getPositions, placeOrder, getHoldings } from '../lib/AuthClient.js';
+import { authFetch, BACKEND_BASE, getPositions, placeOrder, getHoldings } from '../lib/AuthClient.js';
 import { useWatchlist } from '../contexts/WatchlistContext.jsx';
-
-const API_BASE = import.meta.env.VITE_BACKEND_URL || 'http://localhost:8000';
 
 export default function PositionsTable() {
   const { ltpMap, setPositionsTokens } = useWatchlist();
@@ -138,7 +136,7 @@ export default function PositionsTable() {
   const handleTargetUpdate = async (position, index) => {
     try {
       const token = localStorage.getItem('auth_token_v1');
-      const response = await fetch(`${API_BASE}/positions/target`, {
+      const response = await authFetch(`${BACKEND_BASE}/positions/target`, {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
@@ -172,7 +170,7 @@ export default function PositionsTable() {
   const handleStopLossUpdate = async (position, index) => {
     try {
       const token = localStorage.getItem('auth_token_v1');
-      const response = await fetch(`${API_BASE}/positions/stop_loss`, {
+      const response = await authFetch(`${BACKEND_BASE}/positions/stop_loss`, {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
@@ -206,7 +204,7 @@ export default function PositionsTable() {
     try {
       const token = localStorage.getItem('auth_token_v1');
       const value = editValue === '' ? null : parseFloat(editValue);
-      const response = await fetch(`${API_BASE}/positions/trailing`, {
+      const response = await authFetch(`${BACKEND_BASE}/positions/trailing`, {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
@@ -234,7 +232,7 @@ export default function PositionsTable() {
     if (!confirm('Settle all DELIVERY positions to holdings?')) return;
     try {
       const token = localStorage.getItem('auth_token_v1');
-      const response = await fetch(`${API_BASE}/settlement/settle-positions`, {
+      const response = await authFetch(`${BACKEND_BASE}/settlement/settle-positions`, {
         method: 'POST',
         headers: {
           'Authorization': `Bearer ${token}`

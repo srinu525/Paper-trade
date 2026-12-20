@@ -28,7 +28,10 @@ async def ltp_socket(
             if email:
                 # Get user from database
                 db = next(get_db())
-                user = db.query(User).filter(User.email == email).first()
+                try:
+                    user = db.query(User).filter(User.email == email).first()
+                finally:
+                    db.close()
                 if user:
                     user_id = user.id
                 else:
@@ -53,32 +56,36 @@ async def ltp_socket(
             from models import Position, Holding, Order, Watchlist, OrderStatus
             db = next(get_db())
             items = []
-            
-            # Get positions
-            positions = db.query(Position).filter(Position.user_id == user_id, Position.net_quantity != 0).all()
-            items.extend([{"token": str(p.instrument_token), "exch_seg": p.exch_seg} for p in positions])
-            
-            # Get holdings
-            holdings = db.query(Holding).filter(Holding.user_id == user_id).all()
-            items.extend([{"token": str(h.instrument_token), "exch_seg": h.exch_seg} for h in holdings])
-            
-            # Get pending orders
-            orders = db.query(Order).filter(Order.user_id == user_id, Order.status == OrderStatus.pending).all()
-            items.extend([{"token": str(o.instrument_token), "exch_seg": o.exch_seg} for o in orders])
-            
-            # Get watchlist (stored as JSON)
-            import json
-            watchlist = db.query(Watchlist).filter(Watchlist.user_id == user_id).first()
-            if watchlist and watchlist.items:
-                try:
-                    watchlist_items = json.loads(watchlist.items)
-                    if isinstance(watchlist_items, list) and len(watchlist_items) > 0:
-                        # Watchlist items are stored as dicts with token and exch_seg
-                        items.extend([{"token": str(item.get("token")), "exch_seg": item.get("exch_seg", "NSE")} for item in watchlist_items if item.get("token")])
-                except:
-                    pass
-            
-            # Subscribe to all tokens
+            try:
+                # Get positions
+                positions = db.query(Position).filter(Position.user_id == user_id, Position.net_quantity != 0).all()
+                items.extend([{"token": str(p.instrument_token), "exch_seg": p.exch_seg} for p in positions])
+
+                # Get holdings
+                holdings = db.query(Holding).filter(Holding.user_id == user_id).all()
+                items.extend([{"token": str(h.instrument_token), "exch_seg": h.exch_seg} for h in holdings])
+
+                # Get pending orders
+                orders = db.query(Order).filter(Order.user_id == user_id, Order.status == OrderStatus.pending).all()
+                items.extend([{"token": str(o.instrument_token), "exch_seg": o.exch_seg} for o in orders])
+
+                # Get watchlist (stored as JSON)
+                watchlist = db.query(Watchlist).filter(Watchlist.user_id == user_id).first()
+                if watchlist and watchlist.items:
+                    try:
+                        watchlist_items = json.loads(watchlist.items)
+                        if isinstance(watchlist_items, list):
+                            items.extend([
+                                {"token": str(item.get("token")), "exch_seg": item.get("exch_seg", "NSE")}
+                                for item in watchlist_items
+                                if item.get("token")
+                            ])
+                    except (TypeError, ValueError, AttributeError):
+                        pass
+            finally:
+                db.close()
+
+            # Subscribe to all tokens after releasing the database session.
             if items:
                 await manager.set_client_tokens(client_id, items)
         except Exception as e:

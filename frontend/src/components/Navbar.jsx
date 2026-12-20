@@ -1,12 +1,37 @@
 import React, { useState } from "react";
 import { useFunds } from "../contexts/FundsContext.jsx";
+import { useWatchlist } from "../contexts/WatchlistContext.jsx";
 import { resetAllData } from "../lib/AuthClient.js";
 
-const DEFAULT_FUNDS = 1000000;
+const indexNumber = new Intl.NumberFormat('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 export default function Navbar({ email, onLogout }) {
   const { fundsAvailable, investedAmount, totalPL, settledPL, currentValue, refreshFunds } = useFunds();
+  const { ltpMap } = useWatchlist();
   const [resetting, setResetting] = useState(false);
+
+  const renderIndex = (label, exchange, token) => {
+    const quote = ltpMap[`${exchange}:${token}`];
+    const price = Number(quote?.ltp);
+    const previousClose = Number(quote?.previousClose);
+    const hasPrice = Number.isFinite(price);
+    const hasChange = hasPrice && Number.isFinite(previousClose) && previousClose > 0;
+    const change = hasChange ? price - previousClose : null;
+    const changePercent = hasChange ? (change / previousClose) * 100 : null;
+    const tone = !hasChange || change === 0 ? 'neutral' : change > 0 ? 'positive' : 'negative';
+
+    return (
+      <div className="index-quote" key={label}>
+        <span className="index-label">{label}</span>
+        <strong>{hasPrice ? indexNumber.format(price) : '—'}</strong>
+        <small className={`index-change ${tone}`}>
+          {hasChange
+            ? `${change > 0 ? '+' : change < 0 ? '−' : ''}${indexNumber.format(Math.abs(change))} (${changePercent > 0 ? '+' : changePercent < 0 ? '−' : ''}${Math.abs(changePercent).toFixed(2)}%)`
+            : '—'}
+        </small>
+      </div>
+    );
+  };
 
   // Format numbers with Indian style commas (e.g., 10,00,000) and round to 2 decimal places
   const formatNumber = (num) => {
@@ -53,6 +78,11 @@ export default function Navbar({ email, onLogout }) {
     <header className="navbar">
       <div className="brand">📈 Trading App</div>
       <div className="grow" />
+
+      <div className="market-indices" aria-label="Live market indices">
+        {renderIndex('NIFTY 50', 'NSE', '99926000')}
+        {renderIndex('SENSEX', 'BSE', '99919000')}
+      </div>
 
       <div className="funds" style={{ marginRight: 20, fontSize: '18px', display: 'flex', alignItems: 'center', gap: '12px', color: 'white' }}>
         <div>Funds: ₹{formatNumber(fundsAvailable)}</div>
